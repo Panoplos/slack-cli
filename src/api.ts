@@ -24,7 +24,6 @@ export interface SlackEnvelope {
 }
 
 export interface CallOptions {
-  form?: boolean;
   retries?: number;
 }
 
@@ -71,12 +70,12 @@ export async function call<T extends object = SlackRecord>(
   params: SlackRecord = {},
   options: CallOptions = {},
 ): Promise<T & SlackEnvelope> {
-  const body = options.form ? toForm(params) : JSON.stringify(params);
+  // Slack silently drops `types` (and other list params) on a JSON body, returning only
+  // public channels, so every method goes out form-encoded.
+  const body = toForm(params);
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
-    "content-type": options.form
-      ? "application/x-www-form-urlencoded"
-      : "application/json; charset=utf-8",
+    "content-type": "application/x-www-form-urlencoded",
   };
   const retries = options.retries ?? 2;
 
@@ -310,7 +309,6 @@ export async function uploadFile(token: string, path: string): Promise<string> {
     "files.getUploadURLExternal",
     token,
     { filename, length: file.size },
-    { form: true },
   );
 
   const body = new FormData();
@@ -331,7 +329,6 @@ export async function shareFiles(
     "files.completeUploadExternal",
     token,
     { files: fileIds.map((id) => ({ id })), ...share },
-    { form: true },
   );
 }
 

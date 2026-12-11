@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
   CliError,
+  call,
   humanSize,
   isChannelId,
   parseInstant,
@@ -176,5 +177,35 @@ describe("help", () => {
     expect(helpFor(["auth", "list"])).toBe(COMMAND_HELP["auth list"]);
     expect(helpFor(["channels", "list"])).toBe(COMMAND_HELP["channels list"]);
     expect(helpFor(["frobnicate"])).toBeUndefined();
+  });
+});
+
+describe("requests", () => {
+  test("every call goes out form-encoded, so list params survive", async () => {
+    const realFetch = globalThis.fetch;
+    let seen: { url: string; headers: Record<string, string>; body: string } | undefined;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen = {
+        url: String(url),
+        headers: init?.headers as Record<string, string>,
+        body: String(init?.body ?? ""),
+      };
+      return new Response(JSON.stringify({ ok: true, channels: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      await call("conversations.list", "xoxp-test", {
+        types: "public_channel,private_channel",
+        exclude_archived: true,
+        cursor: undefined,
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(seen?.url).toBe("https://slack.com/api/conversations.list");
+    expect(seen?.headers["content-type"]).toBe("application/x-www-form-urlencoded");
+    expect(seen?.body).toBe("types=public_channel%2Cprivate_channel&exclude_archived=true");
   });
 });
