@@ -27,7 +27,7 @@ export type Flags = Map<string, FlagValue>;
 const BOOLEAN_FLAGS = new Set(["attachments", "all", "yes", "help"]);
 const OPTIONAL_VALUE_FLAGS = new Set(["json"]);
 
-const HELP = `slack — a small Slack CLI
+export const HELP = `slack — a small Slack CLI
 
 usage:
   slack auth --app <app-id>                         store a token in the macOS keychain
@@ -46,7 +46,198 @@ global:
 range:
   24h, 7d, 2026-12-01, 2026-12-01..2026-12-05, 1712345678.123456..1712345999.000000
   a single value means "everything since then"; omitted means the newest messages
+
+help:
+  slack <command> --help
 `;
+
+export const COMMAND_HELP: Record<string, string> = {
+  auth: `slack auth — keep a Slack token in the macOS keychain
+
+usage:
+  slack auth --app <app-id>     store or replace the token for this app
+  slack auth list [--json]      show the stored apps and which one is default
+
+what it does:
+  reads a token from a hidden prompt, or from a pipe when stdin is not a
+  terminal, checks it with auth.test, stores it in the keychain (service
+  "slack-cli", account = the app id) and makes that app the default for the
+  commands below.
+
+tokens:
+  xoxp-…   a user token, acts as you and sees every channel you are in
+  xoxb-…   a bot token, must be invited to a channel before it can read or post
+  both come from https://api.slack.com/apps → OAuth & Permissions
+
+scopes the other commands want:
+  channels:read, groups:read, im:read, mpim:read, channels:history,
+  groups:history, im:history, mpim:history, users:read, files:read,
+  chat:write, files:write; users:read.email adds emails to \`slack users list\`
+
+  anything missing is printed after a successful auth.
+
+the app id is only the name a token is filed under — it is never sent to
+Slack. any stable string works, but every other command needs the same one
+via --app unless it is the default.`,
+
+  "auth list": `slack auth list — the apps a token is stored for
+
+usage:
+  slack auth list [--json]
+
+columns:
+  *           the default app, used when --app is omitted
+  app         the app id the token is filed under
+  kind        user (xoxp-), bot (xoxb-), other, or missing when the keychain
+              has no token but the app is still remembered
+  workspace   team name and id from the last auth.test
+  identity    the user the token belongs to, from the last auth.test
+
+flags:
+  --json      print {apps: [{app, team, identity, kind, token, default}]}
+
+the macOS keychain cannot be listed, so this table is the config file at
+~/.config/slack-cli/config.json: an app shows up here after one
+\`slack auth --app <id>\`. no network call is made, so \`kind\` is read from
+the token's prefix and never re-checked.`,
+
+  channels: `slack channels — look at channels
+
+usage:
+  slack channels list [--all] [--limit <n>] [--json]
+
+run \`slack channels list --help\` for the flags and the columns.`,
+
+  "channels list": `slack channels list — every channel the token can see
+
+usage:
+  slack channels list [--all] [--limit <n>] [--json]
+
+flags:
+  --all          include archived channels
+  --limit <n>    stop after n channels (default 200, 0 = all)
+  --json         print the raw conversations.list payload
+
+columns:
+  ID TYPE NAME MEMBERS, where TYPE is public, private, group-dm or im, and
+  NAME is @person for a direct message. sorted by name.
+
+needs channels:read, groups:read, im:read, mpim:read. the ID is what
+\`slack message read --channel\` takes, and it also accepts #name.`,
+
+  users: `slack users — look at people
+
+usage:
+  slack users list [--all] [--limit <n>] [--json]
+
+run \`slack users list --help\` for the flags and the columns.`,
+
+  "users list": `slack users list — the people in the workspace
+
+usage:
+  slack users list [--all] [--limit <n>] [--json]
+
+flags:
+  --all          include deactivated accounts
+  --limit <n>    stop after n users (default 200, 0 = all)
+  --json         print the raw users.list payload
+
+columns:
+  ID NAME REAL NAME EMAIL FLAGS, where NAME is the display name and FLAGS is
+  bot or deactivated. sorted by real name.
+
+needs users:read; EMAIL stays empty without users:read.email.`,
+
+  message: `slack message — read, send, edit and delete messages
+
+usage:
+  slack message read   --channel <id|#name> [--range <time|ids>] [--attachments]
+  slack message send   --channel <id|#name> [text] [--json <json|@file>] [--thread <ts>]
+  slack message edit   --channel <id|#name> --message <ts> "new text"
+  slack message delete [--channel <id|#name>] --message <ts> [--yes]
+
+run \`slack message <read|send|edit|delete> --help\` for each one.`,
+
+  "message read": `slack message read — a channel's history
+
+usage:
+  slack message read --channel <id|#name> [--range <time|ids>] [--attachments] [--limit <n>] [--json]
+
+flags:
+  --channel       channel ID from \`slack channels list\`, or #name
+  --range         since: 24h, 7d, 30m, 2026-12-01, a Slack ts
+                  between: 2026-12-01..2026-12-05, ts..ts or ts-ts
+                  left out: the newest messages
+  --attachments   list files (📎 name, size, link) and message attachments (🧷)
+                  under each message
+  --limit <n>     stop after n messages (default 100, 0 = all)
+  --json          print the raw conversations.history messages
+
+prints oldest to newest, with the sender's display name rather than their
+id. needs channels:history, or groups:history / im:history / mpim:history
+for that kind of channel.\n\nprivate channels, DMs and group DMs are only visible if the token's owner
+(or the bot) is in them.`,
+
+  "message send": `slack message send — post a message, files, or both
+
+usage:
+  slack message send --channel <id|#name> "text"
+  slack message send --channel <id|#name> --json '{"text": "...", "blocks": [...]}'
+  slack message send --channel <id|#name> --json @payload.json
+  slack message send --channel <id|#name> "report" --json '{"files": ["/tmp/report.pdf"]}'
+
+flags:
+  --channel       where it lands: a channel ID or #name
+  --json <body>   inline JSON, a path, or @path. \`files\` is a list of local
+                  paths and is uploaded with getUploadURLExternal before the
+                  message is posted; every other key goes to chat.postMessage
+  --thread <ts>   reply in a thread instead of the channel
+  --json          alone, with nothing to take as its value: print the raw result
+
+text given on the command line replaces \`text\` in the JSON. with files and no
+blocks the files are shared with the text as their comment, so it reads as one
+post.\n\nneeds chat:write, plus files:write for uploads. a bot must be a member of
+the channel (\`/invite @its-name\`) or the call fails not_in_channel.`,
+
+  "message edit": `slack message edit — change the text of a message
+
+usage:
+  slack message edit --channel <id|#name> --message <ts> "new text"
+
+flags:
+  --channel       channel the message is in — required, a channel cannot be
+                  found from the ts alone
+  --message       the ts printed by read or send, e.g. 1712345678.123456
+  --json          print the raw chat.update result
+
+only the author of a message (or the author of a bot token's own message) can
+edit it; Slack answers cant_update_message otherwise. needs chat:write.`,
+
+  "message delete": `slack message delete — remove a message
+
+usage:
+  slack message delete [--channel <id|#name>] --message <ts> [--yes]
+
+flags:
+  --channel       optional when the ts is enough on its own; it also makes the
+                  preview and the y/N prompt possible
+  --message       the ts printed by read or send
+  --yes           skip the preview and the prompt, needed when stdin is not a
+                  terminal (\`slack message delete --yes\` in a script)
+  --json          print the raw chat.delete result
+
+without --yes it shows the message, asks y/N and exits 1 when the answer is no.
+needs chat:write. deleting is permanent.`,
+};
+
+/** The longest command prefix that has its own help: "message send" before "message". */
+export function helpFor(words: string[]): string | undefined {
+  for (let take = Math.min(words.length, 2); take >= 1; take--) {
+    const text = COMMAND_HELP[words.slice(0, take).join(" ")];
+    if (text) return text;
+  }
+  return undefined;
+}
 
 export function parseArgs(argv: string[]): { words: string[]; flags: Flags } {
   const words: string[] = [];
@@ -467,8 +658,12 @@ async function main(argv: string[]): Promise<void> {
   const { words, flags } = parseArgs(argv);
   const [group, action, ...rest] = words;
 
-  if (!group || group === "help" || flags.has("help")) {
-    console.log(HELP);
+  if (!group || group === "help") {
+    console.log((group === "help" && helpFor(words.slice(1))) ?? HELP);
+    return;
+  }
+  if (flags.has("help")) {
+    console.log(helpFor(words) ?? HELP);
     return;
   }
 

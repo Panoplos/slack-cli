@@ -15,7 +15,7 @@ import {
   table,
   toTs,
 } from "../src/api.ts";
-import { parseArgs } from "../src/cli.ts";
+import { COMMAND_HELP, HELP, helpFor, parseArgs } from "../src/cli.ts";
 
 const NOON = Date.parse("2026-12-11T12:00:00Z");
 
@@ -146,5 +146,35 @@ describe("auth list", () => {
       else process.env.XDG_CONFIG_HOME = before;
       await rm(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("help", () => {
+  // Every command the top-level help lists must answer `slack <command> --help`.
+  const documented = [...HELP.matchAll(/^ {2}slack ([a-z]+(?: (?:list|read|send|edit|delete))?)/gm)].map(
+    (match) => match[1],
+  );
+
+  test("the top-level help lists commands", () => {
+    expect(documented.length).toBeGreaterThan(5);
+  });
+
+  test("every listed command has its own detailed help", () => {
+    for (const command of documented) {
+      const text = COMMAND_HELP[command];
+      expect(text, `no help for "${command}"`).toBeString();
+      expect(text).toContain("usage:");
+      expect(text).toContain(`slack ${command}`);
+      expect(text).not.toContain("run \`slack --help\`");
+    }
+  });
+
+  test("the longest command wins, and trailing words do not matter", () => {
+    expect(helpFor(["message", "send", "hello"])).toBe(COMMAND_HELP["message send"]);
+    expect(helpFor(["message", "delete", "--yes"])).toBe(COMMAND_HELP["message delete"]);
+    expect(helpFor(["message"])).toBe(COMMAND_HELP.message);
+    expect(helpFor(["auth", "list"])).toBe(COMMAND_HELP["auth list"]);
+    expect(helpFor(["channels", "list"])).toBe(COMMAND_HELP["channels list"]);
+    expect(helpFor(["frobnicate"])).toBeUndefined();
   });
 });

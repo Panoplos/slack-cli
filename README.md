@@ -57,6 +57,9 @@ scope the token is missing (email addresses in `users list` also need `users:rea
 
 ## Commands
 
+Every command answers `slack <command> --help` (or `-h`) with its own flags, columns, needed
+scopes and examples. `slack --help` is the one-screen overview.
+
 ### slack auth --app \<app-id>
 
 The app id is just the key the token is filed under. `auth` verifies the token, stores it in the
