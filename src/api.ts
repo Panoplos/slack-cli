@@ -173,8 +173,15 @@ export async function deleteToken(appId: string): Promise<void> {
 const configPath = (): string =>
   `${process.env.XDG_CONFIG_HOME ?? `${process.env.HOME}/.config`}/slack-cli/config.json`;
 
+export interface StoredApp {
+  app: string;
+  team?: string;
+  identity?: string;
+}
+
 export interface Config {
   app?: string;
+  apps?: StoredApp[];
 }
 
 export async function readConfig(): Promise<Config> {
@@ -188,6 +195,14 @@ export async function readConfig(): Promise<Config> {
 export async function writeConfig(config: Config): Promise<void> {
   const path = configPath();
   await Bun.write(path, `${JSON.stringify(config, null, 2)}\n`);
+}
+
+/** The keychain cannot be listed, so `auth list` remembers app ids and labels here. */
+export async function rememberApp(entry: StoredApp): Promise<void> {
+  const config = await readConfig();
+  const apps = (config.apps ?? []).filter((item) => item.app !== entry.app);
+  apps.push(entry);
+  await writeConfig({ ...config, app: entry.app, apps });
 }
 
 /** --app wins, then SLACK_TOKEN, then whichever app was last authenticated. */

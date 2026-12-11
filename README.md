@@ -71,6 +71,15 @@ op read 'op://Private/Slack/token' | slack auth --app A0123456789
 `--app <app-id>` works on every command to pick a different stored token, and `SLACK_TOKEN` in the
 environment overrides both.
 
+### slack auth list
+
+One row per stored app: kind (`user`/`bot`), the workspace and identity remembered from the last
+`auth`, and `missing` when the keychain no longer has a token. `*` marks the app used when `--app`
+is omitted. `--json` prints the same as data.
+
+The list lives in `~/.config/slack-cli/config.json` because the keychain cannot be enumerated: an app
+only shows up after `slack auth --app` has stored it once.
+
 ### slack channels list
 
 `ID TYPE NAME MEMBERS`, sorted by name. Types are `public`, `private`, `group-dm`, `im` (shown as

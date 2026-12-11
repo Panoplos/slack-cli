@@ -8,6 +8,8 @@ import {
   humanSize,
   loadToken,
   paginate,
+  readConfig,
+  rememberApp,
   parseRange,
   readJsonSource,
   resolveChannel,
@@ -17,7 +19,6 @@ import {
   table,
   uploadFile,
   userNames,
-  writeConfig,
 } from "./api.ts";
 
 type FlagValue = string | true;
@@ -30,6 +31,7 @@ const HELP = `slack — a small Slack CLI
 
 usage:
   slack auth --app <app-id>                         store a token in the macOS keychain
+  slack auth list [--json]                          show the stored apps and which one is default
   slack channels list [--all] [--limit <n>] [--json]
   slack users list [--all] [--limit <n>] [--json]
   slack message read --channel <id|#name> [--range <time|ids>] [--attachments] [--limit <n>] [--json]
@@ -172,7 +174,7 @@ async function cmdAuth(flags: Flags): Promise<void> {
 
   const { info, scopes } = await authTest(token);
   await saveToken(app, token);
-  await writeConfig({ app });
+  await rememberApp({ app, team: textOf(info.team), identity: textOf(info.user) });
 
   console.log(`stored token for ${app} in the macOS keychain`);
   console.log(`  workspace  ${info.team ?? "?"} (${info.team_id ?? "?"})`);
@@ -184,6 +186,58 @@ async function cmdAuth(flags: Flags): Promise<void> {
   if (missing.length) console.log(`  missing    ${missing.join(", ")}`);
 }
 
+async function cmdAuthList(flags: Flags): Promise<void> {
+  const config = await readConfig();
+  const known = config.apps ?? [];
+  // A config written before this list existed only names the default app.
+  if (config.app && !known.some((entry) => entry.app === config.app)) {
+    known.unshift({ app: config.app });
+  }
+
+  if (!known.length) {
+    console.log("no stored tokens — run `slack auth --app <app-id>`");
+    return;
+  }
+
+  const apps = [];
+  for (const entry of known) {
+    const token = await loadToken(entry.app);
+    apps.push({
+      app: entry.app,
+      team: entry.team ?? null,
+      identity: entry.identity ?? null,
+      kind: token ? tokenKind(token) : null,
+      token: Boolean(token),
+      default: entry.app === config.app,
+    });
+  }
+
+  if (wantsJson(flags)) return printJson({ apps });
+  console.log(
+    table(
+      ["", "app", "kind", "workspace", "identity"],
+      apps.map((entry) => [
+        entry.default ? "*" : "",
+        entry.app,
+        entry.token ? entry.kind ?? "token" : "missing",
+        entry.team ?? "?",
+        entry.identity ?? "?",
+      ]),
+    ),
+  );
+  console.log("\n* = default when --app is omitted");
+}
+
+function tokenKind(token: string): string {
+  if (token.startsWith("xoxb-")) return "bot";
+  if (token.startsWith("xoxp-")) return "user";
+  return "other";
+}
+
+/** Slack payload values are unknown; a missing label stays missing. */
+function textOf(value: unknown): string | undefined {
+  return value === undefined || value === null ? undefined : String(value);
+}
 function channelName(channel: SlackRecord, users: Map<string, string>): string {
   if (channel.is_im && channel.user) return `@${users.get(String(channel.user)) ?? channel.user}`;
   return String(channel.name ?? channel.id ?? "");
@@ -418,7 +472,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
-  if (group === "auth") return cmdAuth(flags);
+  if (group === "auth") return action === "list" ? cmdAuthList(flags) : cmdAuth(flags);
 
   const known =
     (group === "channels" && action === "list") ||

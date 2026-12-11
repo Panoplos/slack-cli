@@ -9,7 +9,9 @@ import {
   isChannelId,
   parseInstant,
   parseRange,
+  readConfig,
   readJsonSource,
+  rememberApp,
   table,
   toTs,
 } from "../src/api.ts";
@@ -120,5 +122,29 @@ describe("helpers", () => {
   test("the table pads every column", () => {
     const rendered = table(["ID", "NAME"], [["C1", "general"], ["C22", "random"]]);
     expect(rendered.split("\n")).toEqual(["ID   NAME", "C1   general", "C22  random"]);
+  });
+});
+
+describe("auth list", () => {
+  test("each authenticated app is remembered once and becomes the default", async () => {
+    const home = await mkdtemp(join(tmpdir(), "slack-cli-test-"));
+    const before = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = home;
+    try {
+      await rememberApp({ app: "A1", team: "Genba", identity: "makoto" });
+      await rememberApp({ app: "A2", team: "Other", identity: "jake" });
+      await rememberApp({ app: "A1", team: "Genba Labs", identity: "makoto" });
+
+      const config = await readConfig();
+      expect(config.app).toBe("A1");
+      expect(config.apps).toEqual([
+        { app: "A2", team: "Other", identity: "jake" },
+        { app: "A1", team: "Genba Labs", identity: "makoto" },
+      ]);
+    } finally {
+      if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = before;
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
