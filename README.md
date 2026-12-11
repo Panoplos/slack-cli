@@ -20,13 +20,17 @@ slack message delete --message 1712345678.123456
 git clone git@github.com:Panoplos/slack-cli.git
 cd slack-cli
 bun install
-bun link          # puts `slack` in ~/.bun/bin
+bun run build                                    # dist/slack, one self-contained binary
+ln -sf "$PWD/dist/slack" ~/.local/bin/slack
 ```
 
-`~/.bun/bin` has to be on your `PATH` (`bun link` prints a warning if it is not). Without linking,
-run `bun /path/to/slack-cli/src/cli.ts ...`.
+`~/.local/bin` has to be on your `PATH`. To rebuild after pulling, run `bun run build` again — the
+symlink keeps pointing at `dist/slack`.
 
-Requires bun 1.3 or newer, for `Bun.secrets`. macOS only, since the token goes to the login keychain.
+Recompile after editing the source, or run `bun /path/to/slack-cli/src/cli.ts ...` to skip the build.
+
+Requires bun 1.3 or newer to build, for `Bun.secrets`. The binary embeds it, so the `slack` on your
+`PATH` needs no bun at runtime. macOS only, since the token goes to the login keychain.
 
 ## Getting a token
 
